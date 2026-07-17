@@ -1,0 +1,244 @@
+/*
+ * BottomNav.module.css — Glass-pill bottom navigation
+ *
+ * Layer 1 — Glass shell
+ *   .shell  → fixed pill, backdrop-filter, layered gradient bg
+ *   .shell::before → radial highlight pseudo (light-source sell)
+ *
+ * Layer 2 — Tabs + indicator
+ *   .tab        → flex-1 tap target, no highlight flash
+ *   .indicator  → sliding spring highlight (Framer layoutId)
+ *   .content    → icon+label stack, z-index above indicator
+ *   .label      → tiny caption beneath the icon
+ *
+ * Token references: --color-ink, --color-ink-faint, --color-bg,
+ *   --font-body, --text-xs, --tracking-widest, --radius-pill
+ * ────────────────────────────────────────────────────────────── */
+
+/* ── Layer 1: Glass shell ──────────────────────────────────── */
+
+.shell {
+  /*
+   * Fixed to bottom of viewport, horizontally centred.
+   * max(1.25rem, safe-area-inset-bottom) pushes the pill above
+   * the iOS home indicator without ever being closer than 20px.
+   */
+  position: fixed;
+  bottom: max(1.25rem, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+
+  /* Sizing — 90% viewport width, cap at 24rem (≈ 384px) */
+  width: 90%;
+  max-width: 24rem;
+
+  /* Pill geometry */
+  border-radius: var(--radius-pill);
+  overflow: hidden; /* clip indicator slide at pill edges */
+
+  /*
+   * Layered glass background.
+   * Two gradient stops give a subtle top-light directionality —
+   * the upper portion is slightly more opaque than the bottom,
+   * reinforcing the 'frosted surface facing a light source above'
+   * read instead of a flat blended rectangle.
+   */
+  background: linear-gradient(
+    135deg,
+    rgba(247, 243, 237, 0.78),
+    rgba(247, 243, 237, 0.58)
+  );
+
+  /* Frosted glass — blur + saturation boost */
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  backdrop-filter: blur(20px) saturate(1.4);
+
+  /*
+   * Ultra-subtle bevel border.
+   * Top & left edges catch the light (brighter);
+   * bottom & right edges are slightly in shadow (darker).
+   * We achieve this with a layered box-shadow instead of a
+   * single border so we can colour each edge independently
+   * without pseudo-element budget.
+   *
+   * Outer ring: light top-left  → rgba(255,255,255,0.45)
+   * Inner ring: dark bottom-right → rgba(30,27,22,0.08)
+   */
+  box-shadow:
+    /* Soft ambient drop shadow */
+    0 8px 32px rgba(30, 27, 22, 0.12),
+    /* Top + left highlight edge */
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.55),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.3),
+    /* Bottom + right shadow edge */
+    inset 0 -1px 0 0 rgba(30, 27, 22, 0.06),
+    inset -1px 0 0 0 rgba(30, 27, 22, 0.04);
+
+  /* Flex: tabs side by side */
+  display: flex;
+  align-items: stretch;
+  
+  /* Respect horizontal safe areas */
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+
+  /* Lift above page content */
+  z-index: 100;
+
+  /* Contain any future border-radius transitions */
+  will-change: transform;
+}
+
+/*
+ * ::before — radial light-source highlight.
+ *
+ * A soft white radial gradient anchored to the top-left of the pill
+ * mimics a light source striking the glass from the upper-left.
+ * mix-blend-mode: overlay blends it into the glass bg rather than
+ * sitting opaquely on top, keeping the warmth of the parchment
+ * tones underneath.
+ *
+ * pointer-events: none so it never intercepts taps.
+ * border-radius: inherit ensures it stays clipped to the pill.
+ */
+.shell::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+
+  background: radial-gradient(
+    ellipse 80% 60% at 20% 20%,
+    rgba(255, 255, 255, 0.28) 0%,
+    rgba(255, 255, 255, 0.10) 40%,
+    transparent 70%
+  );
+
+  mix-blend-mode: overlay;
+
+  /* Sit above the background, below the tab content */
+  z-index: 1;
+}
+
+/* ── Layer 2: Tab links ─────────────────────────────────────── */
+
+.tab {
+  /*
+   * Each tab is a flex column — icon above label — centred.
+   * flex: 1 so all three claim equal width.
+   */
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  /*
+   * iOS HIG minimum touch target: 44×44px.
+   * The visible content is smaller; the tap area is not.
+   */
+  min-height: 44px;
+  min-width: 44px;
+  padding-block: 10px;
+
+  /* Override global a:hover { text-decoration: underline } and
+     NavLink .active styles — never show underlines in the nav. */
+  text-decoration: none !important;
+
+  /*
+   * Suppress the WebView grey rectangle on tap.
+   * Must be scoped here — waiting for a global pass would leave
+   * an ugly flash that breaks the glass illusion on first touch.
+   */
+  -webkit-tap-highlight-color: transparent;
+
+  /* Remove default focus outline; we handle focus-visible below */
+  outline: none;
+
+  /* Sit above ::before pseudo but below no one */
+  z-index: 2;
+
+  /* Cursor: pointer for desktop / mouse testing */
+  cursor: pointer;
+}
+
+.tab:focus-visible .content {
+  /* Soft focus ring on keyboard nav — doesn't interfere with glass */
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-pill);
+}
+
+/* ── Sliding indicator ──────────────────────────────────────── */
+
+/*
+ * The indicator is absolutely positioned within its .tab parent.
+ * inset: 4px gives a small margin inside the tab so the tinted pill
+ * doesn't quite touch the outer shell edges — it reads as floating
+ * inside the glass rather than being the same surface.
+ *
+ * Background: a very soft ink-tinted fill (rgba ~6% opacity) on top
+ * of the outer glass — not a bold colour block. The goal is to
+ * clarify which tab is active without being visually heavy.
+ *
+ * Framer Motion owns the layout animation; we only own the style.
+ */
+.indicator {
+  position: absolute;
+  inset: 4px;
+  border-radius: var(--radius-pill);
+  background: rgba(30, 27, 22, 0.065);
+
+  /* Sit above ::before (z:1), below .content (z:10) */
+  z-index: 3;
+}
+
+/* ── Icon + label content ───────────────────────────────────── */
+
+.content {
+  /*
+   * Column layout: icon on top, label beneath.
+   * z-index: 10 ensures content always reads above the
+   * indicator (.indicator z:3) as it glides underneath.
+   */
+  position: relative;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+
+  /*
+   * Inactive state colour: --color-ink-faint (muted, ~55% opacity).
+   * Animate with CSS transition only — no Framer layoutId on colour.
+   * 200ms ease feels snappy without being abrupt.
+   */
+  color: var(--color-ink-faint);
+  transition: color 200ms ease;
+}
+
+/*
+ * Active state: swap to full --color-ink (near-black warm tone).
+ * The contrast shift is enough to read active/inactive clearly
+ * without introducing a new accent colour into the navigation.
+ */
+.contentActive {
+  color: var(--color-ink);
+}
+
+/* ── Tab label ─────────────────────────────────────────────── */
+
+.label {
+  font-family: var(--font-body);
+  font-size: var(--text-xs);        /* 0.75rem / 12px */
+  letter-spacing: var(--tracking-wide);
+  line-height: 1;
+  font-weight: 500;
+
+  /* Prevent label from causing layout shifts during colour transition */
+  white-space: nowrap;
+
+  /* Inherit colour from .content / .contentActive */
+  color: inherit;
+}
